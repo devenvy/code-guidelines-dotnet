@@ -5,7 +5,8 @@
     <RootNamespace>Corpus.Library</RootNamespace>
   </PropertyGroup>
 
-  <ItemGroup>
+  <!-- part of the .NET 11 shared framework, where referencing them raises NU1510 -->
+  <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options" />

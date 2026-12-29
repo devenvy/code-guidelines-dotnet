@@ -4,4 +4,9 @@
     Project="src\CodeGuidelines\buildTransitive\DevEnvy.CodeGuidelines.targets"
     Condition="Exists('src\CodeGuidelines\buildTransitive\DevEnvy.CodeGuidelines.targets') and '$(MSBuildProjectName)' != 'CodeGuidelines'" />
 
+  <!-- the compiler does not create the folder of its error log -->
+  <Target Name="CreateSarifFolder" BeforeTargets="CoreCompile" Condition="'$(CodeGuidelinesSarifDir)' != ''">
+    <MakeDir Directories="$(CodeGuidelinesSarifDir)" />
+  </Target>
+
 </Project>
