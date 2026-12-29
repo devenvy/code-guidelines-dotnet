@@ -61,7 +61,7 @@ To change a rule, edit its line: the severity, and for anything turned off a `re
   waits on it; it closes itself when nothing is left to review.
 - **Releases** (`release.yml`): every push to `main` that changes what ships is released —
   `eng/next-version.sh` picks minor (rules changed) or patch, CI runs, the package is packed (in a job
-  without a publishing token), then attested and published to nuget.org from the `nuget` environment,
+  without a publishing token), then attested and published to nuget.org without waiting for approval,
   and a GitHub release is created with the rule tables. For a major, run the workflow on `main` with
   the version. A tag always points at the commit that was published: if a run publishes but fails to
   tag, the next one stops with an error; tag the published commit by hand and re-run.
@@ -71,9 +71,7 @@ To change a rule, edit its line: the severity, and for anything turned off a `re
 - **devenvy-bot** GitHub App installed on the repository, with Contents, Pull requests and Workflows
   read and write (Workflows lets it merge GitHub Actions updates). Org variable `DEVENVY_BOT_CLIENT_ID`
   and org secret `DEVENVY_BOT_PRIVATE_KEY`, and both as org Dependabot secrets.
-- **`nuget` environment** restricted to the `main` branch. With a required reviewer, every release waits
-  for approval before it is published.
-- **nuget.org trusted publishing**: a policy for this repository, workflow `release.yml` and environment
-  `nuget`, owned by the account in the repository variable `NUGET_USER`.
+- **nuget.org trusted publishing**: a policy for this repository, workflow `release.yml` and no
+  environment, created by the account in the repository variable `NUGET_USER`.
 - **Branch protection** on `main`: require the `result` check; allow auto-merge.
 
