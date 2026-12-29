@@ -69,9 +69,10 @@ To change a rule, edit its line: the severity, and for anything turned off a `re
 ## One-time setup
 
 - **devenvy-bot** GitHub App installed on the repository, with Contents, Pull requests and Workflows
-  read and write (Workflows lets it merge GitHub Actions updates). Org secrets `DEVENVY_BOT_CLIENT_ID`
-  and `DEVENVY_BOT_PRIVATE_KEY`, also as org Dependabot secrets.
-- **`nuget` environment** restricted to the `main` branch.
+  read and write (Workflows lets it merge GitHub Actions updates). Org variable `DEVENVY_BOT_CLIENT_ID`
+  and org secret `DEVENVY_BOT_PRIVATE_KEY`, and both as org Dependabot secrets.
+- **`nuget` environment** restricted to the `main` branch. With a required reviewer, every release waits
+  for approval before it is published.
 - **nuget.org trusted publishing**: a policy for this repository, workflow `release.yml` and environment
   `nuget`, owned by the account in the repository variable `NUGET_USER`.
 - **Branch protection** on `main`: require the `result` check; allow auto-merge.
