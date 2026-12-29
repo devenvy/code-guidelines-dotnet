@@ -11,8 +11,8 @@ name: Release
 # publishes but fails to tag, the next run stops instead of reusing the version for other code; tag
 # the published commit by hand (the package's repository commit), then re-run.
 #
-# The nuget.org trusted publishing policy is bound to this file name (release.yml) and the nuget
-# environment, which only main can deploy to.
+# The nuget.org trusted publishing policy is bound to this repository and file name (release.yml), with
+# no environment. The plan job refuses any branch but main, and everything else depends on it.
 on:
   push:
     branches: [main]
@@ -169,7 +169,6 @@ jobs:
     needs: [plan, pack]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: nuget
     permissions:
       id-token: write # nuget.org trusted publishing (OIDC) and the build attestation
       attestations: write
