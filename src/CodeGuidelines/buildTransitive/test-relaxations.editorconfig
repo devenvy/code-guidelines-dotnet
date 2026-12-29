@@ -1,0 +1,30 @@
+
+# ===== Test project relaxations (DevEnvy.CodeGuidelines) =====
+# Appended to the .editorconfig of test projects only.
+[*.cs]
+# test classes are public for the runner but are not an API
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.SA1600.severity = none
+dotnet_diagnostic.SA1601.severity = none
+dotnet_diagnostic.CS1591.severity = none
+# file headers add nothing to test code
+dotnet_diagnostic.SA1633.severity = none
+# test doubles often sit next to the tests that use them
+dotnet_diagnostic.SA1402.severity = none
+dotnet_diagnostic.SA1403.severity = none
+# test method names use underscores, e.g. Method_State_Expected
+dotnet_diagnostic.CA1707.severity = none
+# tests assert on log output through direct ILogger calls
+dotnet_diagnostic.CA1848.severity = none
+# null-guard tests pass null! deliberately
+dotnet_diagnostic.MA0191.severity = none
+# test exceptions and doubles do not need the full constructor set or Uri overloads
+dotnet_diagnostic.CA1032.severity = none
+dotnet_diagnostic.CA2234.severity = none
+# MSTest style rules that fight common test layouts
+dotnet_diagnostic.MSTEST0004.severity = none
+dotnet_diagnostic.MSTEST0026.severity = none
+dotnet_diagnostic.MSTEST0037.severity = none
+dotnet_diagnostic.MSTEST0049.severity = none
+# fires on every Assert.AreEqual of strings, which already compares ordinally
+dotnet_diagnostic.MA0002.severity = none

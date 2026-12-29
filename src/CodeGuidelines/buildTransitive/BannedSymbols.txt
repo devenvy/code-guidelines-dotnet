@@ -1,0 +1,10 @@
+# Guid.NewGuid() produces random ids that do not sort; version 7 ids sort by creation time.
+M:System.Guid.NewGuid; Use Guid.CreateVersion7() instead.
+
+# Path.Combine drops every earlier segment when a later one is rooted, so a segment like "/etc/passwd"
+# escapes the base directory. Every overload is listed: a method name alone bans nothing.
+M:System.IO.Path.Combine(System.String,System.String); Use Path.Join. Path.Combine drops the earlier segments when a later one is rooted.
+M:System.IO.Path.Combine(System.String,System.String,System.String); Use Path.Join. Path.Combine drops the earlier segments when a later one is rooted.
+M:System.IO.Path.Combine(System.String,System.String,System.String,System.String); Use Path.Join. Path.Combine drops the earlier segments when a later one is rooted.
+M:System.IO.Path.Combine(System.String[]); Use Path.Join. Path.Combine drops the earlier segments when a later one is rooted.
+M:System.IO.Path.Combine(System.ReadOnlySpan{System.String}); Use Path.Join. Path.Combine drops the earlier segments when a later one is rooted.

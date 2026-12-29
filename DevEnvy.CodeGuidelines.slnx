@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CodeGuidelines/CodeGuidelines.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/CodeGuidelines.Tests/CodeGuidelines.Tests.csproj" />
+  </Folder>
+  <Folder Name="/test/Corpus/">
+    <Project Path="test/Corpus/Corpus.Library/Corpus.Library.csproj" />
+    <Project Path="test/Corpus/Corpus.Tests/Corpus.Tests.csproj" />
+    <Project Path="test/Corpus/Corpus.Web/Corpus.Web.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/RuleDiscovery/RuleDiscovery.csproj" />
+    <Project Path="tools/RuleUpdater/RuleUpdater.csproj" />
+  </Folder>
+</Solution>

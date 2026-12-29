@@ -1,0 +1,14 @@
+<Project>
+
+  <!--
+      The corpus: code written in house style that has to build with zero findings. A new rule that
+      contradicts a rule already on fires here, which keeps the Dependabot PR that brought it from
+      merging. CI builds it with every supported SDK, so it stays within C# 12 and .NET 8 APIs.
+  -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <CorpusTargetFramework Condition="'$(CorpusTargetFramework)' == ''">net10.0</CorpusTargetFramework>
+  </PropertyGroup>
+
+</Project>

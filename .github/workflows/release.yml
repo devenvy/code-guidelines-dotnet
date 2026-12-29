@@ -1,0 +1,224 @@
+name: Release
+
+# Every push to main that changes what ships releases it: eng/next-version.sh picks the version (minor
+# when rules changed, patch otherwise, nothing when only CI, docs or tests changed), CI runs on the
+# commit, the package is packed with that version, its build provenance attested, published to
+# nuget.org with trusted publishing, and tagged as a GitHub release with the rule changes in the notes.
+#
+# Majors are cut by hand: run this workflow on main with an explicit version.
+#
+# A version is published once and its tag always points at the commit it was built from. If a run
+# publishes but fails to tag, the next run stops instead of reusing the version for other code; tag
+# the published commit by hand (the package's repository commit), then re-run.
+#
+# The nuget.org trusted publishing policy is bound to this file name (release.yml) and the nuget
+# environment, which only main can deploy to.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (e.g. 2.0.0), instead of the computed one
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::releases are only cut from main"
+            exit 1
+          fi
+
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' 2>/dev/null || true)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          if [ -n "$REQUESTED" ]; then
+            if [[ ! "$REQUESTED" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::\"$REQUESTED\" is not a version like 2.0.0"
+              exit 1
+            fi
+            version=$REQUESTED
+          else
+            set +e
+            version=$(bash eng/next-version.sh)
+            status=$?
+            set -e
+            if [ "$status" -eq 3 ]; then
+              echo "Nothing shipped changed since $previous; no release."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            elif [ "$status" -ne 0 ]; then
+              exit "$status"
+            fi
+          fi
+
+          tagged=$(git rev-parse -q --verify "refs/tags/v$version^{commit}" || true)
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::v$version is already tagged on $tagged, not on this commit"
+            exit 1
+          fi
+          lower=$(echo "$version" | tr '[:upper:]' '[:lower:]')
+          if [ -z "$tagged" ] && curl -fsS -o /dev/null \
+            "https://api.nuget.org/v3-flatcontainer/devenvy.codeguidelines/$lower/devenvy.codeguidelines.$lower.nupkg"; then
+            echo "::error::$version is on nuget.org but has no tag; tag the commit it was built from, then re-run"
+            exit 1
+          fi
+
+          { echo "release=true"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
+          echo "Releasing $version (previous: ${previous:-none})"
+
+  ci:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  # Release notes: the rule changes since the previous release.
+  notes:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Rule changes
+        env:
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+        run: |
+          if [ -z "$PREVIOUS" ]; then
+            echo "First release." > "$RUNNER_TEMP/notes.md"
+          else
+            git show "$PREVIOUS:.editorconfig" > "$RUNNER_TEMP/base.editorconfig"
+            dotnet run --project tools/RuleUpdater -c Release -- report release \
+              --base-editorconfig "$RUNNER_TEMP/base.editorconfig" --out "$RUNNER_TEMP/notes.md"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  # Packing restores the analyzer packages and runs their MSBuild files, so it happens in a job that
+  # holds no publishing token.
+  pack:
+    needs: [plan, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Pack
+        id: pack
+        run: |
+          dotnet pack src/CodeGuidelines/CodeGuidelines.csproj -c Release -o release-assets -p:Version="$VERSION"
+          echo "nupkg=$(ls release-assets/*.nupkg)" >> "$GITHUB_OUTPUT"
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          file: ${{ steps.pack.outputs.nupkg }}
+          format: spdx-json
+          output-file: release-assets/DevEnvy.CodeGuidelines.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: release-assets/
+          if-no-files-found: error
+
+  # Attests and publishes the packed file. Runs no code from the repository or its dependencies.
+  publish:
+    needs: [plan, pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: nuget
+    permissions:
+      id-token: write # nuget.org trusted publishing (OIDC) and the build attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - id: nupkg
+        run: echo "path=$(ls release-assets/*.nupkg)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.nupkg.outputs.path }}
+      - id: nuget
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Publish (skipped when the version already exists)
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+          NUPKG: ${{ steps.nupkg.outputs.path }}
+        run: dotnet nuget push "$NUPKG" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  # Tags the commit and creates the GitHub release with the package and SBOM attached. Separate from
+  # publish so the job that can write to the repository never holds id-token: write.
+  release:
+    needs: [plan, notes, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.plan.outputs.version }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # plan verified the tag points at this commit, so the assets are this commit's build
+            gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$TAG" --notes-file notes/notes.md --generate-notes
+          fi

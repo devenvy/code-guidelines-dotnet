@@ -1,0 +1,7 @@
+<Project>
+
+  <Import
+    Project="src\CodeGuidelines\buildTransitive\DevEnvy.CodeGuidelines.targets"
+    Condition="Exists('src\CodeGuidelines\buildTransitive\DevEnvy.CodeGuidelines.targets') and '$(MSBuildProjectName)' != 'CodeGuidelines'" />
+
+</Project>

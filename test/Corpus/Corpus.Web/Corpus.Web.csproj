@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(CorpusTargetFramework)</TargetFramework>
+    <RootNamespace>Corpus.Web</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Corpus.Library\Corpus.Library.csproj" />
+  </ItemGroup>
+
+</Project>

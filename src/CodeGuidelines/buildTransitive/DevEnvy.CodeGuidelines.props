@@ -1,0 +1,46 @@
+<Project>
+
+  <!-- Language -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Code analysis. Warnings are errors outside Debug, so a local Debug build stays usable while
+       CI and Release builds fail on any finding. Configuration is still empty here when a build does
+       not pass one (the SDK defaults it to Debug later), so empty counts as Debug. -->
+  <PropertyGroup>
+    <TreatWarningsAsErrors Condition="'$(Configuration)' != '' and '$(Configuration)' != 'Debug'">true</TreatWarningsAsErrors>
+    <CodeAnalysisTreatWarningsAsErrors Condition="'$(Configuration)' != '' and '$(Configuration)' != 'Debug'">true</CodeAnalysisTreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>All</AnalysisMode>
+  </PropertyGroup>
+
+  <!-- Globalization -->
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Documentation -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Packaging: projects opt in -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Company used in file headers; stylecop.json is generated from it -->
+  <PropertyGroup>
+    <CodeGuidelinesCompanyName Condition="'$(CodeGuidelinesCompanyName)' == ''">DevEnvy</CodeGuidelinesCompanyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" Link="BannedSymbols.txt" Visible="false" />
+  </ItemGroup>
+
+</Project>

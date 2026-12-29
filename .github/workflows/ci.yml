@@ -1,0 +1,299 @@
+name: CI
+
+# Pull requests, pushes to main, a weekly run, and release.yml (workflow_call).
+# Jobs: versions (the SDK matrix), lint, build-test (per supported SDK), dependency-review, the
+# Dependabot rule jobs, Dependabot auto-merge, and result as the single required status check.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  # Every .NET channel Microsoft supports, from its release index (eng/supported-sdks.sh).
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.sdks.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: sdks
+        run: bash eng/supported-sdks.sh
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore DevEnvy.CodeGuidelines.slnx
+      # also the convergence check: every enabled fixer applied to the corpus must change nothing
+      - name: Format
+        run: dotnet format DevEnvy.CodeGuidelines.slnx --verify-no-changes --no-restore
+      - name: Every analyzer rule has a line in .editorconfig
+        run: dotnet run --project tools/RuleUpdater -c Release -- verify
+      - name: actionlint
+        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@cc914d7f3750a2d13d75c7f184a1060aa0e9d482 # v0.6.4
+        with:
+          advanced-security: false # fail the job on findings instead of uploading SARIF
+
+  # The corpus on every supported SDK; the repository build and tests on the newest. A preview row
+  # never blocks. On Dependabot PRs the newest row also writes the rule report for the PR comment.
+  build-test:
+    needs: versions
+    name: build-test (${{ matrix.tfm }}, sdk ${{ matrix.sdk }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.versions.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.preview }}
+    env:
+      SARIF_DIR: ${{ github.workspace }}/sarif
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+          dotnet-version: ${{ matrix.sdk }}.x
+          dotnet-quality: ${{ matrix.preview && 'preview' || 'ga' }}
+      - name: Use the matrix SDK for the corpus
+        env:
+          SDK: ${{ matrix.sdk }}
+          PREVIEW: ${{ matrix.preview }}
+        run: bash eng/use-sdk.sh "$SDK" "$PREVIEW"
+      - name: Build the corpus
+        working-directory: test/Corpus
+        env:
+          TFM: ${{ matrix.tfm }}
+        run: dotnet build Corpus.slnx -c Release -p:CorpusTargetFramework="$TFM" -p:CodeGuidelinesSarifDir="$SARIF_DIR/corpus"
+      - name: Build the repository
+        if: matrix.primary
+        run: |
+          rm test/Corpus/global.json
+          dotnet build DevEnvy.CodeGuidelines.slnx -c Release -p:CodeGuidelinesSarifDir="$SARIF_DIR/repo"
+      - name: Test
+        if: matrix.primary
+        run: dotnet test --solution DevEnvy.CodeGuidelines.slnx -c Release --no-build
+      - name: Rule report
+        if: >-
+          ${{ matrix.primary && !cancelled() && github.event_name == 'pull_request'
+          && github.event.pull_request.user.login == 'dependabot[bot]' }}
+        run: |
+          git fetch --depth=1 origin main
+          git show origin/main:.editorconfig > "$RUNNER_TEMP/base.editorconfig"
+          git show origin/main:Directory.Packages.props > "$RUNNER_TEMP/base.packages.props"
+          dotnet run --project tools/RuleUpdater -c Release -- report dependabot \
+            --base-editorconfig "$RUNNER_TEMP/base.editorconfig" \
+            --base-packages "$RUNNER_TEMP/base.packages.props" \
+            --sarif "$SARIF_DIR" \
+            --out "$RUNNER_TEMP/rules-report.md"
+      - if: >-
+          ${{ matrix.primary && !cancelled() && github.event_name == 'pull_request'
+          && github.event.pull_request.user.login == 'dependabot[bot]' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rules-report
+          path: ${{ runner.temp }}/rules-report.md
+          if-no-files-found: error
+
+  # Fails a PR that adds a dependency with a known vulnerability (any severity) or a license outside
+  # the allow-list. Only changes in the PR count, so unrelated advisories never block.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development
+          allow-licenses: >-
+            MIT, MIT-0, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, MS-PL, CC0-1.0,
+            CC-BY-4.0, MPL-2.0, Unlicense
+
+  # Dependabot PRs: adds the rules new analyzer versions ship (on, marked not vetted) and removes the
+  # ones they dropped. This job runs the updated packages, so it holds no write access;
+  # dependabot-rules-commit commits its patch.
+  dependabot-rules:
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project tools/RuleUpdater -c Release -- add
+      - id: diff
+        run: |
+          git diff --binary -- .editorconfig src/CodeGuidelines/buildTransitive/enforced-rules.txt > rules.patch
+          if [ -s rules.patch ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rules-patch
+          path: rules.patch
+          if-no-files-found: error
+
+  # Commits dependabot-rules' patch to the PR as devenvy-bot, which re-runs CI (a GITHUB_TOKEN push
+  # would not). Runs nothing from the repository or its dependencies, and applies the patch only if
+  # it touches the rule files alone.
+  dependabot-rules-commit:
+    needs: dependabot-rules
+    if: needs.dependabot-rules.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.DEVENVY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DEVENVY_BOT_PRIVATE_KEY }}
+          # pushing to the Dependabot branch
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rules-patch
+          path: ${{ runner.temp }}/rules
+      - name: Commit the new rules to the PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PATCH: ${{ runner.temp }}/rules/rules.patch
+        run: |
+          for file in $(git apply --numstat "$PATCH" | cut -f3); do
+            case "$file" in
+              .editorconfig | src/CodeGuidelines/buildTransitive/enforced-rules.txt) ;;
+              *) echo "::error::the patch changes $file"; exit 1 ;;
+            esac
+          done
+          git apply "$PATCH"
+          user_id=$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git add -- .editorconfig src/CodeGuidelines/buildTransitive/enforced-rules.txt
+          git -c user.name="${APP_SLUG}[bot]" \
+            -c user.email="${user_id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            commit -m "chore: add rules from analyzer updates (not vetted)"
+          # fails if Dependabot moved the branch meanwhile; the run for the new head adds them again
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/${HEAD_REF}"
+
+  # Posts build-test's rule report as one PR comment, edited in place on later runs. Runs nothing from
+  # the repository.
+  dependabot-report:
+    needs: build-test
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.DEVENVY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DEVENVY_BOT_PRIVATE_KEY }}
+          # commenting on the PR
+          permission-pull-requests: write
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rules-report
+          path: ${{ runner.temp }}/report
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT_LOGIN: ${{ steps.app-token.outputs.app-slug }}[bot]
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPORT: ${{ runner.temp }}/report/rules-report.md
+        run: |
+          # only the bot's own comment is edited, whoever else quotes the marker
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq "[.[] | select(.user.login == env.BOT_LOGIN and (.body | startswith(\"<!-- code-guidelines-rules -->\")))][0].id // empty")
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$REPORT" > /dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$REPORT" > /dev/null
+          fi
+
+  # Dependabot PRs merge themselves once the required check passes. A bump whose new rules fire on the
+  # corpus or this repository stays red and waits for a human. Runs as devenvy-bot so the merge
+  # triggers release.yml. Needs the org Dependabot secrets DEVENVY_BOT_CLIENT_ID and
+  # DEVENVY_BOT_PRIVATE_KEY.
+  dependabot-auto-merge:
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.DEVENVY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DEVENVY_BOT_PRIVATE_KEY }}
+          # enabling auto-merge; workflows: Actions updates change .github/workflows
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge "$PR_URL" --auto --squash
+
+  # Single required status check.
+  result:
+    if: always()
+    needs: [versions, lint, build-test, dependency-review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: All jobs passed
+        env:
+          VERSIONS: ${{ needs.versions.result }}
+          LINT: ${{ needs.lint.result }}
+          BUILD_TEST: ${{ needs.build-test.result }}
+          DEPENDENCY_REVIEW: ${{ needs.dependency-review.result }}
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+        # dependency-review only runs on pull requests
+        run: |
+          for result in "$VERSIONS" "$LINT" "$BUILD_TEST"; do test "$result" = "success"; done
+          if [ "$IS_PR" = "true" ]; then test "$DEPENDENCY_REVIEW" = "success"; fi

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Code-coverage-only runsettings.
+    MSTest settings (parallelism, timeouts, etc.) live in testconfig.json,
+    which M.T.P test hosts auto-discover from the output directory.
+-->
+<RunSettings>
+
+	<DataCollectionRunSettings>
+		<DataCollectors>
+			<DataCollector friendlyName="Code Coverage">
+				<Configuration>
+
+					<Format>Cobertura</Format>
+					<IncludeTestAssembly>False</IncludeTestAssembly>
+
+					<CodeCoverage>
+						<Sources>
+							<Exclude>
+								<!-- Exclude anything under obj/ or bin/ (cross-platform path separators) -->
+								<Source>.*[\\/](obj|bin)[\\/].*</Source>
+
+								<!-- Exclude common generated file suffixes -->
+								<Source>.*\.g\.cs$</Source>
+								<Source>.*\.Designer\.cs$</Source>
+							</Exclude>
+						</Sources>
+
+						<Attributes>
+							<Exclude>
+								<Attribute>^System\.Diagnostics\.CodeAnalysis\.ExcludeFromCodeCoverageAttribute$</Attribute>
+								<Attribute>^System\.CodeDom\.Compiler\.GeneratedCodeAttribute$</Attribute>
+							</Exclude>
+						</Attributes>
+
+					</CodeCoverage>
+
+
+					<UseSourceLink>true</UseSourceLink>
+
+				</Configuration>
+			</DataCollector>
+		</DataCollectors>
+	</DataCollectionRunSettings>
+
+</RunSettings>

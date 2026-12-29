@@ -1,0 +1,108 @@
+name: Review rules
+
+# Keeps one PR, on the branch bot/decide-rules, that lists every rule that arrived with an analyzer
+# update and has not been reviewed. Merging it marks them vetted; turn a rule off on that branch first
+# by setting its severity to none and adding "reason: ..." to its comment. Nothing waits on this PR.
+#
+# The branch is updated by merging main into it, never by force-pushing, so edits made on it survive.
+# When nothing is left to review the PR is closed.
+#
+# The rule updater (repository code and its dependencies) runs before the bot token exists; the steps
+# that hold the token only push and edit the PR.
+on:
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: review-rules
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  BRANCH: bot/decide-rules
+  BOT_SLUG: devenvy-bot
+
+jobs:
+  review-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Prepare the review branch
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "open_pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')" >> "$GITHUB_OUTPUT"
+          if ! grep -q '# not vetted' .editorconfig; then
+            echo "No rules to review."
+            echo "action=close" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          user_id=$(gh api "users/${BOT_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${BOT_SLUG}[bot]"
+          git config user.email "${user_id}+${BOT_SLUG}[bot]@users.noreply.github.com"
+          git show HEAD:.editorconfig > "$RUNNER_TEMP/main.editorconfig"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+            git merge --no-edit main
+          else
+            git checkout -B "$BRANCH"
+          fi
+
+          dotnet run --project tools/RuleUpdater -c Release -- vet
+          git add -- .editorconfig src/CodeGuidelines/buildTransitive/enforced-rules.txt
+          git diff --cached --quiet || git commit -m "chore: mark analyzer rules vetted"
+
+          dotnet run --project tools/RuleUpdater -c Release -- report review \
+            --base-editorconfig "$RUNNER_TEMP/main.editorconfig" --out "$RUNNER_TEMP/body.md"
+          echo "action=update" >> "$GITHUB_OUTPUT"
+
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.DEVENVY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DEVENVY_BOT_PRIVATE_KEY }}
+          # pushing the review branch and opening, editing or closing its PR
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Push and update the PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ACTION: ${{ steps.prepare.outputs.action }}
+          OPEN_PR: ${{ steps.prepare.outputs.open_pr }}
+        run: |
+          if [ "$ACTION" = close ]; then
+            if [ -n "$OPEN_PR" ]; then
+              gh pr close "$OPEN_PR" --repo "$GITHUB_REPOSITORY" --comment "Nothing left to review." --delete-branch
+            fi
+            exit 0
+          fi
+
+          # hooks written by the code that ran above must not run with the token
+          git -c core.hooksPath=/dev/null push \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          if [ -n "$OPEN_PR" ]; then
+            gh pr edit "$OPEN_PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+              --title "Review analyzer rules" --body-file "$RUNNER_TEMP/body.md" --label dependencies
+          fi

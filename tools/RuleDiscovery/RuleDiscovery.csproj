@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Aggregates every analyzer the guidelines decide on, so RuleUpdater can list their rules with
+       dotnet msbuild -getItem:Analyzer. The repo Directory.Build.props supplies the shipped analyzers
+       and the SDK supplies the CA, IDE and ASP.NET analyzers. MSTest.Analyzers is added so test rules
+       are decided too (consumers get it from MSTest.Sdk). Nothing here is compiled into anything. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest.Analyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

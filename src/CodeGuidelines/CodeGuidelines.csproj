@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The package has no build output; its dependency group (the analyzers) applies to every target
+         framework that can consume netstandard2.0, which covers .NET Framework and every .NET version. -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>DevEnvy.CodeGuidelines</AssemblyName>
+    <RootNamespace>DevEnvy.CodeGuidelines</RootNamespace>
+
+    <PackageId>DevEnvy.CodeGuidelines</PackageId>
+    <Title>DevEnvy Code Guidelines</Title>
+    <Description>Analyzers, rule severities, build defaults and test settings for DevEnvy .NET repositories.</Description>
+    <Authors>DevEnvy</Authors>
+    <Company>DevEnvy</Company>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/devenvy/code-guidelines-dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/devenvy/code-guidelines-dotnet</RepositoryUrl>
+    <PackageTags>analyzers;editorconfig;stylecop;code-style</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <IsPackable>true</IsPackable>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Analyzers forwarded to consumers -->
+  <ItemGroup>
+    <PackageReference Include="Meziantou.Analyzer">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="StyleCop.Analyzers.Unstable">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+    <!-- The repo-root .editorconfig is the single master. It is packed under a name of its own (the
+         extension has to stay .editorconfig, or NuGet treats the path as a folder); the targets write it
+         into each project as .editorconfig. -->
+    <None Include="..\..\.editorconfig" Pack="true" PackagePath="buildTransitive\DevEnvy.CodeGuidelines.editorconfig" Visible="false" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>

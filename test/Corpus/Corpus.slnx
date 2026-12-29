@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Corpus.Library/Corpus.Library.csproj" />
+  <Project Path="Corpus.Tests/Corpus.Tests.csproj" />
+  <Project Path="Corpus.Web/Corpus.Web.csproj" />
+</Solution>

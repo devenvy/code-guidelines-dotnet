@@ -1,0 +1,43 @@
+name: Dependabot recreate
+
+# Once devenvy-bot has committed new rules to a Dependabot PR, Dependabot no longer rebases it. When
+# another merge then conflicts with it (two bumps both adding rules to .editorconfig), this asks
+# Dependabot to recreate the PR from main; CI adds the rules again and the PR merges itself as usual.
+# If Dependabot ignores the request, comment "@dependabot recreate" on the PR yourself.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7 8 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-recreate
+  cancel-in-progress: true
+
+jobs:
+  recreate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.DEVENVY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DEVENVY_BOT_PRIVATE_KEY }}
+          # reading PRs and commenting on them
+          permission-pull-requests: write
+      - name: Ask Dependabot to recreate conflicting PRs
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          # GitHub computes mergeability lazily; give it a moment after a push to main
+          sleep 30
+          gh pr list --repo "$GITHUB_REPOSITORY" --author 'app/dependabot' --state open \
+            --json number,mergeable --jq '.[] | select(.mergeable == "CONFLICTING") | .number' |
+            while read -r number; do
+              echo "Recreating #$number"
+              gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "@dependabot recreate"
+            done

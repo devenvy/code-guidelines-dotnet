@@ -1,0 +1,43 @@
+version: 2
+
+# One weekly pull request per ecosystem, plus one for security fixes. Version updates wait out a
+# 7-day cooldown, so a compromised release is usually caught before it reaches a PR (security
+# updates are not delayed). Majors are included on purpose: analyzer majors are how new rules
+# arrive, and CI adds them (on, marked not vetted) and holds the PR if one fires.
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies]
+    cooldown:
+      default-days: 7
+    groups:
+      dependencies:
+        applies-to: version-updates
+        patterns: ['*']
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies]
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies]
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

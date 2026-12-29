@@ -1,0 +1,12 @@
+<Project Sdk="MSTest.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(CorpusTargetFramework)</TargetFramework>
+    <RootNamespace>Corpus.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Corpus.Library\Corpus.Library.csproj" />
+  </ItemGroup>
+
+</Project>
